@@ -1,0 +1,58 @@
+name: Daily Stock Research
+
+on:
+  schedule:
+    # 6:00 AM Pacific Time = 13:00 UTC (PDT summer) / 14:00 UTC (PST winter)
+    - cron: '0 13 * * 1-5'   # Weekdays only (Mon–Fri)
+  workflow_dispatch:          # Manual trigger from GitHub UI
+
+jobs:
+  stock-research:
+    name: Run Daily Stock Research
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Claude Code CLI
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Write Brevo MCP config
+        run: |
+          mkdir -p ~/.claude
+          cat > ~/.claude/claude_mcp_config.json << 'EOF'
+          {
+            "mcpServers": {
+              "brevo": {
+                "command": "npx",
+                "args": ["-y", "@modelcontextprotocol/server-brevo"],
+                "env": {
+                  "BREVO_API_KEY": "${{ secrets.BREVO_API_KEY }}"
+                }
+              }
+            }
+          }
+          EOF
+
+      - name: Run stock research task
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+        run: |
+          claude \
+            --print \
+            --max-turns 50 \
+            --allowedTools "WebSearch,Bash" \
+            --model claude-sonnet-4-6 \
+            "$(cat tasks/daily-stock-research.md)"
+
+      - name: Log completion
+        if: always()
+        run: echo "Run completed at $(date -u) — status ${{ job.status }}"
